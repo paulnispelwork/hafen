@@ -66,11 +66,16 @@ object Targets {
     fun otherBrowsers(ctx: Context): Set<String> = browsersMemo.get(ctx)
     private val browsersMemo = Memo(10 * 60_000) { computeBrowsers(it) }
     private fun computeBrowsers(ctx: Context): Set<String> {
-        val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
-        return ctx.packageManager.queryIntentActivities(i, PackageManager.MATCH_ALL)
-            .map { it.activityInfo.packageName }
-            .filter { it != "com.android.chrome" && it != ctx.packageName }
-            .toSet()
+        val pm = ctx.packageManager
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
+        val opensAnySite = pm.queryIntentActivities(view, PackageManager.MATCH_ALL).map { it.activityInfo.packageName }.toSet()
+        // Wallets and banking apps (Coinbase, ...) also claim every https link for a built-in web view.
+        // Only count apps that call themselves a browser, or the one you picked as your default browser.
+        val declared = pm.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER), PackageManager.MATCH_ALL,
+        ).map { it.activityInfo.packageName }.toSet()
+        val default = pm.resolveActivity(view, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        return opensAnySite.filter { it in declared || it == default }.toSet() - "com.android.chrome" - ctx.packageName
     }
 
     fun active(p: Policy, now: Long = TrustedTime.now()) = p.commitments.filter { it.until > now }
